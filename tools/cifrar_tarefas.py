@@ -6,7 +6,8 @@ Uso: python3 tools/cifrar_tarefas.py eventos.json CHAVE [saida]
 eventos.json = lista de eventos da Google Agenda (formato da ferramenta
 list_events: summary, description, start, end), ou um objeto com "events",
 ou uma lista desses objetos (páginas). Só entram eventos da Central de
-Tarefas (todas as frentes), não concluídos (sem ✅), de hoje−30 a hoje+7.
+Tarefas (todas as frentes), não concluídos (sem ✅), todas as atrasadas até hoje+7
+(títulos repetidos na mesma frente entram uma vez só).
 
 Cifra: chave = SHA-256(CHAVE); fluxo = SHA-256(chave‖nonce‖contador) em
 blocos; ct = texto XOR fluxo; mac = HMAC-SHA-256(chave, nonce‖ct).
@@ -52,7 +53,7 @@ def fim(ev):
 
 def montar(eventos, agora):
     hoje = agora.date()
-    tarefas, vistos = [], set()
+    tarefas, vistos, titulos_vistos = [], set(), set()
     for ev in eventos:
         if ev.get('status') == 'cancelled' or ev.get('id') in vistos:
             continue
@@ -68,7 +69,7 @@ def montar(eventos, agora):
             continue
         ini, dia_todo = inicio(ev)
         dia = ini.date()
-        if dia < hoje - datetime.timedelta(days=30) or dia > hoje + datetime.timedelta(days=7):
+        if dia > hoje + datetime.timedelta(days=7):
             continue
         hora = '' if dia_todo else ini.strftime('%H:%M')
         f = fim(ev)
@@ -76,6 +77,10 @@ def montar(eventos, agora):
             hora = ''
         titulo = re.sub(r'^❗️?\s*', '', titulo)
         titulo = re.sub(r'^\[(XSEG|NEXACORE|TAP)\]\s*', '', titulo)
+        chave_dup = (titulo.strip().lower(), frente)
+        if chave_dup in titulos_vistos:
+            continue  # mesma tarefa repetida na Agenda
+        titulos_vistos.add(chave_dup)
         tarefas.append({
             'id': ev.get('id', ''),
             'titulo': titulo,

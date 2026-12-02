@@ -93,7 +93,8 @@ def montar(eventos, agora):
     ordem = {'atrasada': 0, 'hoje': 1, 'semana': 2}
     pri = {'Alta': 0, 'Média': 1, 'Baixa': 2}
     tarefas.sort(key=lambda t: (ordem[t['situacao']], pri.get(t['prioridade'], 1), t['dia'], t['hora']))
-    return {'hoje': hoje.isoformat(), 'atualizado': agora.strftime('%d/%m %H:%M'), 'tarefas': tarefas}
+    return {'hoje': hoje.isoformat(), 'atualizado': agora.strftime('%d/%m %H:%M'),
+            'gerado': int(agora.timestamp() * 1000), 'tarefas': tarefas}
 
 
 def cifrar(dados, chave_texto):
@@ -115,6 +116,9 @@ def main():
     saida = sys.argv[3] if len(sys.argv) > 3 else 'tarefas.enc.json'
     eventos = list(eventos_de(json.load(open(entrada, encoding='utf-8'))))
     dados = montar(eventos, datetime.datetime.now(FUSO))
+    email = os.environ.get('BANCADA_EMAIL', '').strip()
+    if email:  # vai só dentro do pacote cifrado (o iPad usa para enviar as conclusões)
+        dados['email'] = email
     with open(saida, 'w', encoding='utf-8') as f:
         json.dump(cifrar(dados, chave), f)
     print('eventos lidos:', len(eventos), '| tarefas publicadas:', len(dados['tarefas']))

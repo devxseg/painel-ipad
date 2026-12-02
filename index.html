@@ -91,6 +91,9 @@ button.alerta { background: #e5483b; color: #fff; }
 .pd-desfazer.on { display: block; }
 .pd-desfazer b { color: #f2a33a; font-weight: 400; margin-left: 12px; }
 .pd-nota { font-size: 1.5vw; color: #55524d; margin-top: 2vw; }
+.pd-email { display: none; margin: .8vw 0 0; padding: 10px 16px; border-radius: 12px; background: #f2a33a; color: #1a1612; font-size: 20px; text-align: center; }
+.pd-email.on { display: block; }
+#v-pend.com-email .pd-lista { top: 26vw; }
 .tf-att { font-size: 1.3vw; color: #55524d; margin-top: 1.4vw; }
 
 /* Chip de timer em andamento */
@@ -191,7 +194,7 @@ textarea, input { -webkit-user-select: text; user-select: text; font-family: inh
   .rel { display: block; padding-top: 1vh; }
   .rel-dir { border-left: 0; border-top: 1px solid #262626; padding: 2vh 0 0; margin-top: 2vh; }
   .hora { font-size: 19vw; }
-  .pd h2 { font-size: 5vw; } .pd-res { font-size: 3.2vw; } .pd-lista { top: 30vw; }
+  .pd h2 { font-size: 5vw; } .pd-res { font-size: 3.2vw; } .pd-lista { top: 30vw; } #v-pend.com-email .pd-lista { top: 37vw; }
   .pd-tit { font-size: 3.4vw; } .pd-meta, .pd-nota { font-size: 2.4vw; } .pd-grupo { font-size: 2.5vw; }
   .data { font-size: 4.4vw; }
   .tf-topo { font-size: 2.6vw; } .tf-res { font-size: 3.6vw; }
@@ -319,6 +322,7 @@ textarea, input { -webkit-user-select: text; user-select: text; font-family: inh
     <h2>Minhas pendências</h2>
     <p class="pd-res" id="pd-res"></p>
     <p class="pd-res" id="pd-pomo"></p>
+    <div class="pd-email" id="pd-email"></div>
     <div class="pd-filtro" id="pd-filtro"></div>
     <div class="pd-lista" id="pd-lista"></div>
     <div class="pd-desfazer" id="pd-desfazer"><span id="pd-desf-txt">Concluída.</span><b>Desfazer</b></div>
@@ -681,7 +685,7 @@ textarea, input { -webkit-user-select: text; user-select: text; font-family: inh
     return (t.frente && t.frente !== 'Pessoal' ? ' · ' + t.frente : '') + ' · prioridade ' + (t.prioridade || '').toLowerCase();
   }
   function classePri(t) { return (t.prioridade || '').toLowerCase().replace('é', 'e'); }
-  function mostrarTarefas(r) { tfDados = r; desenharTarefas(); }
+  function mostrarTarefas(r) { tfDados = r; conferirEnvio(); desenharTarefas(); }
   function desenharTarefas() {
     if (!tfDados) return;
     var ts = abertas();
@@ -747,7 +751,7 @@ textarea, input { -webkit-user-select: text; user-select: text; font-family: inh
       });
     });
     var nota = document.createElement('p'); nota.className = 'pd-nota';
-    nota.textContent = ts.length ? 'Concluir aqui tira a tarefa desta tela. Na Agenda e no e-mail ela continua até ganhar ✅ no título.' : 'Nada pendente.';
+    nota.textContent = ts.length ? (acoesUrl ? 'Concluir aqui marca ✅ na Agenda.' : 'Concluir aqui tira a tarefa desta tela. Para marcar ✅ na Agenda, toque no botão laranja 📧 e envie o e-mail; a Agenda é atualizada às 7h17.') : 'Nada pendente.';
     box.appendChild(nota);
     desenharAcompanhamento(box);
     box.scrollTop = topo;
@@ -795,11 +799,54 @@ textarea, input { -webkit-user-select: text; user-select: text; font-family: inh
       }
     });
   }
+  // Sem acoesUrl: as conclusões vão por e-mail (Mail do iPad) e são aplicadas na Agenda na atualização das 7h17.
+  // Cada item fica guardado até a lista publicada confirmar (concluída sumiu / reaberta voltou).
+  function lerEnvio() { try { return JSON.parse(localStorage.getItem('bancada-envio-email') || '[]'); } catch (e) { return []; } }
+  function gravarEnvio(f) { try { localStorage.setItem('bancada-envio-email', JSON.stringify(f)); } catch (e) {} }
+  function registrarEnvio(acao, t) {
+    if (acoesUrl || !t.id) return;
+    var f = lerEnvio(), antes = null, i;
+    for (i = 0; i < f.length; i++) if (f[i].id === t.id) antes = f[i];
+    f = f.filter(function (q) { return q.id !== t.id; });
+    // desfazer algo que ainda não foi enviado: basta esquecer
+    if (!(acao === 'reabrir' && antes && antes.acao === 'concluir' && !antes.enviado)) f.push({ acao: acao, id: t.id, titulo: t.titulo, enviado: 0 });
+    gravarEnvio(f); desenharEnvio();
+  }
+  function conferirEnvio() { // chamada quando chega uma lista nova
+    if (!tfDados) return;
+    var ids = {}; (tfDados.tarefas || []).forEach(function (t) { if (t.id) ids[t.id] = 1; });
+    var gerado = tfDados.gerado || 0;
+    // concluída: confirmada quando some da lista. reaberta: quando a lista gerada depois do envio ainda a mostra.
+    var f = lerEnvio().filter(function (q) {
+      if (q.acao === 'concluir') return !!ids[q.id];
+      return !(q.enviado && gerado > q.enviado && ids[q.id]);
+    });
+    // concluída enviada, mas a lista gerada depois ainda a mostra: o e-mail não chegou, pede para enviar de novo
+    f.forEach(function (q) { if (q.acao === 'concluir' && q.enviado && gerado > q.enviado) q.enviado = 0; });
+    gravarEnvio(f); desenharEnvio();
+  }
+  function desenharEnvio() {
+    var b = $('pd-email'); if (!b) return;
+    var n = lerEnvio().filter(function (q) { return !q.enviado; }).length;
+    if (acoesUrl || !n) { b.classList.remove('on'); $('v-pend').classList.remove('com-email'); return; }
+    b.textContent = '📧 Enviar ' + n + (n === 1 ? ' conclusão' : ' conclusões') + ' para a Agenda';
+    b.classList.add('on'); $('v-pend').classList.add('com-email');
+  }
+  toque($('pd-email'), function () {
+    var f = lerEnvio(), linhas = [], agora = Date.now();
+    f.forEach(function (q) { if (!q.enviado) { linhas.push(q.acao + ' ' + q.id + ' | ' + q.titulo); q.enviado = agora; } });
+    if (!linhas.length) return;
+    var para = (tfDados && tfDados.email) || '';
+    var url = 'mailto:' + para + '?subject=' + encodeURIComponent('[Bancada] conclusões (' + linhas.length + ')') +
+      '&body=' + encodeURIComponent(linhas.join('\n') + '\n\nEnviado pela Bancada do iPad. Não altere as linhas acima.');
+    gravarEnvio(f); desenharEnvio();
+    window.location.href = url;
+  });
   var ultimaTarefa = null;
   function concluir(t) {
     var c = lerConcluidas(); c[chaveTf(t)] = Date.now(); gravarConcluidas(c);
     ultimaConcluida = chaveTf(t); ultimaTarefa = t;
-    sincronizarAgenda('concluir', t);
+    sincronizarAgenda('concluir', t); registrarEnvio('concluir', t);
     $('pd-desf-txt').textContent = 'Concluída: ' + (t.titulo.length > 40 ? t.titulo.substr(0, 40) + '…' : t.titulo);
     $('pd-desfazer').classList.add('on');
     clearTimeout(desfazerTimer);
@@ -808,7 +855,7 @@ textarea, input { -webkit-user-select: text; user-select: text; font-family: inh
   }
   toque($('pd-desfazer'), function () {
     var c = lerConcluidas(); delete c[ultimaConcluida]; gravarConcluidas(c);
-    if (ultimaTarefa) sincronizarAgenda('reabrir', ultimaTarefa);
+    if (ultimaTarefa) { sincronizarAgenda('reabrir', ultimaTarefa); registrarEnvio('reabrir', ultimaTarefa); }
     $('pd-desfazer').classList.remove('on'); desenharTarefas();
   });
   toque($('tf-mais'), function () { if (tfDados) irPara('v-pend'); });
@@ -1189,7 +1236,7 @@ textarea, input { -webkit-user-select: text; user-select: text; font-family: inh
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       try { var cfg = JSON.parse(x.responseText); clUrl = cfg.claudeUrl || ''; tfUrl = cfg.tarefasUrl || ''; acoesUrl = cfg.acoesUrl || ''; } catch (e) {}
-      processarFila();
+      processarFila(); desenharEnvio();
       buscarTarefas();
     };
     x.send();
